@@ -1,0 +1,68 @@
+{
+  "$schema": "https://github.com/tradecoffee/k-cup/schema/manifest.v1.schema.json",
+  "version": 1,
+  "name": "unifi-mcp-server",
+  "base": "main",
+  "setup": "python3 -m venv .venv && .venv/bin/pip install -e \".[dev]\"",
+  "build": {
+    "run": ".venv/bin/pip install -q build && .venv/bin/python -m build --outdir \"$(mktemp -d)\"",
+    "how": "Builds the sdist and wheel the way release.yml does (python -m build), into a temporary directory so the checkout stays clean. Render builds the Dockerfile instead; there is no docker in a k-cup VM, and CI's docker-build job is continue-on-error."
+  },
+  "test": {
+    "run": ".venv/bin/python -m pytest tests/ -m \"not integration\" -q -p no:cacheprovider --cov=src --cov-report=term --cov-fail-under=80",
+    "how": "CI's test job: every non-integration test with the 80% coverage gate. No network, no UniFi credentials. CI's other blocking jobs (lint, bandit, interrogate, pre-commit) are `make ci`."
+  },
+  "environments": {
+    "production": {
+      "data": "real",
+      "how": "Trade's fork deploys the server to Render as a Docker web service over Streamable HTTP (render.yaml), against the UniFi cloud API (UNIFI_API_TYPE=cloud-ea, api.ui.com), because Render can't reach a LAN controller. Clients call https://<service>.onrender.com/mcp with `Authorization: Bearer $MCP_AUTH_TOKEN`; Cloudflare Access can sit in front (CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD). The UniFi key reaches Trade's real network, so mutating tools change real devices.",
+      "access": {
+        "kind": "token",
+        "secrets": ["UNIFI_API_KEY"],
+        "how": "A UniFi Site Manager API key from unifi.ui.com (README API Mode Support). render.yaml has it as sync: false, so it lives only in the Render dashboard."
+      },
+      "shared": [
+        {
+          "name": "MCP_AUTH_TOKEN on the Render service",
+          "how": "render.yaml has Render generate it; every MCP client of the deployed server holds it. Rotating it breaks those clients."
+        }
+      ]
+    }
+  },
+  "e2e": {
+    "how": "Runs the server in process with render.yaml's API settings (cloud-ea) plus UNIFI_READ_ONLY=true, so state-changing tools aren't registered, and calls the read-only list_sites tool through a FastMCP client against api.ui.com. It exits non-zero when the tool errors (a bad key gives a 401). Upstream's tests/integration runner is pinned to upstream's own lab and home sites, so it isn't used.",
+    "environments": ["production"],
+    "run": "UNIFI_API_TYPE=cloud-ea UNIFI_READ_ONLY=true .venv/bin/python -c \"import asyncio, sys; from fastmcp import Client; from src.main import mcp; exec('async def m():\\n async with Client(mcp) as c:\\n  r = await c.call_tool(\\'list_sites\\', {}, raise_on_error=False)\\n  print(str(r.content)[:500])\\n  return r.is_error'); sys.exit(1 if asyncio.run(m()) else 0)\""
+  },
+  "deploy": [
+    {
+      "environment": "production",
+      "service": "unifi-mcp-server (Render Docker web service defined by render.yaml)",
+      "trigger": "Render Blueprint: render.yaml sets no autoDeploy, so once the Blueprint is synced every push to main deploys",
+      "how": "Change render.yaml or the Dockerfile and merge to main; Render rebuilds the image and redeploys. UNIFI_API_KEY and the optional CF_ACCESS_* values are set in the Render dashboard, never in the repository. The default host unifi-mcp-server.onrender.com does not exist (Render answers blocked-render-subdomain), so the live service, if any, has another name or a custom domain: see the PR's open questions.",
+      "requires": [
+        {
+          "name": "Render CLI",
+          "why": "the only read-only view of the service and its deploys from a VM",
+          "capability": "render"
+        }
+      ],
+      "verify": [
+        {
+          "name": "the Render service exists",
+          "why": "render.yaml names it unifi-mcp-server",
+          "command": "render services list -o json | grep -q '\"name\": *\"unifi-mcp-server\"'"
+        }
+      ]
+    }
+  ],
+  "safety": {
+    "forbidden": [
+      "mutating tools against Trade's UniFi network: run with UNIFI_READ_ONLY=true and never pass confirm=True",
+      "printing or logging UNIFI_API_KEY or MCP_AUTH_TOKEN",
+      "deploying by accident: a push to main deploys once the Blueprint is synced; never run a Blueprint sync or a manual deploy",
+      "pushing to main or merging without human review (AGENTS.md)",
+      "the API keys in tests/integration/README.md: they belong to upstream's controllers, not Trade's"
+    ]
+  }
+}
