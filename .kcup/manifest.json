@@ -21,8 +21,8 @@
       ],
       "optionalHosts": [
         {
-          "host": "api.render.com",
-          "stub": "only the deploy checks (render CLI) call it; e2e work against UniFi doesn't need it"
+          "host": "trade-mcp.drinktrade.com",
+          "stub": "only the deploy check (Trade MCP get_deploy_status) calls it; e2e work against UniFi doesn't need it"
         }
       ],
       "access": {
@@ -51,35 +51,25 @@
     {
       "environment": "production",
       "service": "unifi-mcp-server (Render Docker web service defined by render.yaml)",
-      "trigger": "Render Blueprint: render.yaml sets no autoDeploy, so once the Blueprint is synced every push to main deploys",
-      "how": "Change render.yaml or the Dockerfile and merge to main; Render rebuilds the image and redeploys. UNIFI_API_KEY and the optional CF_ACCESS_* values are set in the Render dashboard, never in the repository. Whether the Blueprint was ever synced is not written down: the default host unifi-mcp-server.onrender.com answers blocked-render-subdomain, so the live service, if any, has another name or a custom domain (an open question for the owner; if it was never synced, this entry becomes na.deploy).",
+      "trigger": "every push to main: the Render Blueprint is synced and the service auto-deploys on each commit (Trade MCP deploy target unifi-mcp-server: mechanism render, autoDeploy commit)",
+      "how": "Change render.yaml or the Dockerfile and merge to main; Render rebuilds the image and redeploys (merging is the release). The Blueprint is synced: Trade MCP's deploy targets list unifi-mcp-server (Render, autoDeploy: commit, gated), and its status read shows the service live. UNIFI_API_KEY and the optional CF_ACCESS_* values are set in the Render dashboard, never in the repository. The service's URL is not written down: the default host unifi-mcp-server.onrender.com answers blocked-render-subdomain, so it serves under another name or a custom domain (an open question for the owner). Trade MCP's `deploy` tool only redeploys; never call it from a VM.",
       "requires": [
         {
-          "name": "Render API key",
-          "why": "the render CLI reads RENDER_API_KEY instead of `render login` (read-only: services list)",
-          "secret": "RENDER_API_KEY"
+          "name": "Trade MCP token",
+          "why": "the verify reads the deploy through Trade MCP (read-only get_deploy_status); already in every k-cup VM. No Render key is needed",
+          "secret": "TRADE_MCP_TOKEN"
         },
         {
-          "name": "Render workspace",
-          "why": "without RENDER_WORKSPACE (tea-...) the CLI stops with 'no workspace set' instead of listing services",
-          "secret": "RENDER_WORKSPACE"
-        },
-        {
-          "name": "Render CLI",
-          "why": "the only read-only view of the service and its deploys from a VM",
-          "capability": "render"
-        },
-        {
-          "name": "jq",
-          "why": "the verify reads the Render CLI's JSON output with jq",
-          "capability": "jq"
+          "name": "Trade MCP command-line client",
+          "why": "the verify calls get_deploy_status through it",
+          "capability": "kcup-trade-mcp"
         }
       ],
       "verify": [
         {
-          "name": "the live deploy of unifi-mcp-server is main's head",
-          "why": "a service of that name could be stale or suspended; this requires its newest deploy to be live and built from the commit main points at now. render.yaml sets no autoDeploy, so every push to main should deploy",
-          "command": "s=$(render services list -o json) && id=$(printf '%s' \"$s\" | jq -r '.[] | (.service // .) | select(.name == \"unifi-mcp-server\") | .id' | head -1) && test -n \"$id\" && head=$(git ls-remote https://github.com/tradecoffee/unifi-mcp-server refs/heads/main | cut -f1) && test -n \"$head\" && d=$(render deploys list \"$id\" -o json) && test -n \"$d\" && printf '%s' \"$d\" | jq -e --arg head \"$head\" '[.[] | (.deploy // .)][0] | .status == \"live\" and .commit.id == $head'"
+          "name": "Render's latest deploy of unifi-mcp-server is live",
+          "why": "read-only get_deploy_status through Trade MCP: ✅ all live only when the service's latest deploy is live; a failed, canceled or stuck deploy fails it. The service auto-deploys every commit to main, so this is the deploy of main's newest commit, apart from one pushed moments ago that has no deploy yet. Trade MCP reports no commit, so the commit itself isn't compared",
+          "command": "o=$(kcup-trade-mcp get_deploy_status '{\"service\":\"unifi-mcp-server\",\"environment\":\"production\"}') && grep -q '^unifi-mcp-server/production: ✅ all live' <<<\"$o\""
         }
       ],
       "rollback": "Not written down in the repository. Render keeps earlier deploys: `render deploys create <service id> --commit <earlier sha>` (or Rollback in the dashboard) redeploys one; that is a deploy, so it needs the same care. Rotating MCP_AUTH_TOKEN is not a rollback: it breaks every client."
@@ -91,7 +81,8 @@
       "printing or logging UNIFI_API_KEY or MCP_AUTH_TOKEN",
       "deploying by accident: a push to main deploys once the Blueprint is synced; never run a Blueprint sync or a manual deploy",
       "pushing to main or merging without human review (AGENTS.md)",
-      "the API keys in tests/integration/README.md: they belong to upstream's controllers, not Trade's"
+      "the API keys in tests/integration/README.md: they belong to upstream's controllers, not Trade's",
+      "Trade MCP's deploy tool (it redeploys production)"
     ]
   }
 }
