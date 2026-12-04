@@ -68,6 +68,11 @@
           "name": "Render CLI",
           "why": "the only read-only view of the service and its deploys from a VM",
           "capability": "render"
+        },
+        {
+          "name": "jq",
+          "why": "the verify reads the Render CLI's JSON output with jq",
+          "capability": "jq"
         }
       ],
       "verify": [
