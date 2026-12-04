@@ -16,9 +16,20 @@
     "production": {
       "data": "real",
       "how": "Trade's fork deploys the server to Render as a Docker web service over Streamable HTTP (render.yaml), against the UniFi cloud API (UNIFI_API_TYPE=cloud-ea, api.ui.com), because Render can't reach a LAN controller. Clients call https://<service>.onrender.com/mcp with `Authorization: Bearer $MCP_AUTH_TOKEN`; Cloudflare Access can sit in front (CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD). The UniFi key reaches Trade's real network, so mutating tools change real devices.",
+      "hosts": [
+        "api.ui.com"
+      ],
+      "optionalHosts": [
+        {
+          "host": "api.render.com",
+          "stub": "only the deploy checks (render CLI) call it; e2e work against UniFi doesn't need it"
+        }
+      ],
       "access": {
         "kind": "token",
-        "secrets": ["UNIFI_API_KEY"],
+        "secrets": [
+          "UNIFI_API_KEY"
+        ],
         "how": "A UniFi Site Manager API key from unifi.ui.com (README API Mode Support). render.yaml has it as sync: false, so it lives only in the Render dashboard."
       },
       "shared": [
@@ -30,16 +41,18 @@
     }
   },
   "e2e": {
-    "how": "Runs the server in process with render.yaml's API settings (cloud-ea) plus UNIFI_READ_ONLY=true, so state-changing tools aren't registered, and calls the read-only list_sites tool through a FastMCP client against api.ui.com. It exits non-zero when the tool errors (a bad key gives a 401). Upstream's tests/integration runner is pinned to upstream's own lab and home sites, so it isn't used.",
-    "environments": ["production"],
-    "run": "UNIFI_API_TYPE=cloud-ea UNIFI_READ_ONLY=true .venv/bin/python -c \"import asyncio, sys; from fastmcp import Client; from src.main import mcp; exec('async def m():\\n async with Client(mcp) as c:\\n  r = await c.call_tool(\\'list_sites\\', {}, raise_on_error=False)\\n  print(str(r.content)[:500])\\n  return r.is_error'); sys.exit(1 if asyncio.run(m()) else 0)\""
+    "how": "scripts/kcup_e2e_smoke.py runs the server in process with render.yaml's API settings (cloud-ea) plus UNIFI_READ_ONLY=true, so state-changing tools aren't registered, and calls the read-only list_sites tool through a FastMCP client against api.ui.com. It exits non-zero when the tool errors (a bad key gives a 401). Upstream's tests/integration runner is pinned to upstream's own lab and home sites, so it isn't used.",
+    "environments": [
+      "production"
+    ],
+    "run": ".venv/bin/python scripts/kcup_e2e_smoke.py"
   },
   "deploy": [
     {
       "environment": "production",
       "service": "unifi-mcp-server (Render Docker web service defined by render.yaml)",
       "trigger": "Render Blueprint: render.yaml sets no autoDeploy, so once the Blueprint is synced every push to main deploys",
-      "how": "Change render.yaml or the Dockerfile and merge to main; Render rebuilds the image and redeploys. UNIFI_API_KEY and the optional CF_ACCESS_* values are set in the Render dashboard, never in the repository. The default host unifi-mcp-server.onrender.com does not exist (Render answers blocked-render-subdomain), so the live service, if any, has another name or a custom domain: see the PR's open questions.",
+      "how": "Change render.yaml or the Dockerfile and merge to main; Render rebuilds the image and redeploys. UNIFI_API_KEY and the optional CF_ACCESS_* values are set in the Render dashboard, never in the repository. Whether the Blueprint was ever synced is not written down: the default host unifi-mcp-server.onrender.com answers blocked-render-subdomain, so the live service, if any, has another name or a custom domain (an open question for the owner; if it was never synced, this entry becomes na.deploy).",
       "requires": [
         {
           "name": "Render API key",
@@ -59,11 +72,12 @@
       ],
       "verify": [
         {
-          "name": "the Render service exists",
-          "why": "render.yaml names it unifi-mcp-server",
-          "command": "render services list -o json | grep -q '\"name\": *\"unifi-mcp-server\"'"
+          "name": "the live deploy of unifi-mcp-server is main's head",
+          "why": "a service of that name could be stale or suspended; this requires its newest deploy to be live and built from the commit main points at now. render.yaml sets no autoDeploy, so every push to main should deploy",
+          "command": "id=$(render services list -o json | jq -r '.[] | (.service // .) | select(.name == \"unifi-mcp-server\") | .id' | head -1) && test -n \"$id\" && head=$(git ls-remote https://github.com/tradecoffee/unifi-mcp-server refs/heads/main | cut -f1) && render deploys list \"$id\" -o json | jq -e --arg head \"$head\" '[.[] | (.deploy // .)][0] | .status == \"live\" and .commit.id == $head'"
         }
-      ]
+      ],
+      "rollback": "Not written down in the repository. Render keeps earlier deploys: `render deploys create <service id> --commit <earlier sha>` (or Rollback in the dashboard) redeploys one; that is a deploy, so it needs the same care. Rotating MCP_AUTH_TOKEN is not a rollback: it breaks every client."
     }
   ],
   "safety": {
