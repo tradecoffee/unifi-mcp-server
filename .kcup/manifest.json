@@ -42,6 +42,16 @@
       "how": "Change render.yaml or the Dockerfile and merge to main; Render rebuilds the image and redeploys. UNIFI_API_KEY and the optional CF_ACCESS_* values are set in the Render dashboard, never in the repository. The default host unifi-mcp-server.onrender.com does not exist (Render answers blocked-render-subdomain), so the live service, if any, has another name or a custom domain: see the PR's open questions.",
       "requires": [
         {
+          "name": "Render API key",
+          "why": "the render CLI reads RENDER_API_KEY instead of `render login` (read-only: services list)",
+          "secret": "RENDER_API_KEY"
+        },
+        {
+          "name": "Render workspace",
+          "why": "without RENDER_WORKSPACE (tea-...) the CLI stops with 'no workspace set' instead of listing services",
+          "secret": "RENDER_WORKSPACE"
+        },
+        {
           "name": "Render CLI",
           "why": "the only read-only view of the service and its deploys from a VM",
           "capability": "render"
