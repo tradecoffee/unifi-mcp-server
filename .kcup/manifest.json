@@ -68,7 +68,7 @@
       "verify": [
         {
           "name": "Render's latest deploy of unifi-mcp-server is live",
-          "why": "read-only get_deploy_status through Trade MCP: ✅ all live only when the service's latest deploy is live; a failed, canceled or stuck deploy fails it. The service auto-deploys every commit to main, so this is the deploy of main's newest commit, apart from one pushed moments ago that has no deploy yet. Trade MCP reports no commit, so the commit itself isn't compared",
+          "why": "read-only get_deploy_status through Trade MCP: proves the service exists on Render and its latest deploy is live, whoever started it. Normally that is main's newest commit (Render auto-deploys every commit), but a manual redeploy of an older commit (Trade MCP's deploy, a dashboard rollback, render deploys create --commit) would also pass: Trade MCP reports no commit to compare. That a failed, canceled or stuck newest deploy fails it is as Trade MCP documents, not observed",
           "command": "o=$(kcup-trade-mcp get_deploy_status '{\"service\":\"unifi-mcp-server\",\"environment\":\"production\"}') && grep -q '^unifi-mcp-server/production: ✅ all live' <<<\"$o\""
         }
       ],
