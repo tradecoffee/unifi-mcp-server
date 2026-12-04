@@ -79,7 +79,7 @@
         {
           "name": "the live deploy of unifi-mcp-server is main's head",
           "why": "a service of that name could be stale or suspended; this requires its newest deploy to be live and built from the commit main points at now. render.yaml sets no autoDeploy, so every push to main should deploy",
-          "command": "s=$(render services list -o json) && id=$(printf '%s' \"$s\" | jq -r '.[] | (.service // .) | select(.name == \"unifi-mcp-server\") | .id' | head -1) && test -n \"$id\" && head=$(git ls-remote https://github.com/tradecoffee/unifi-mcp-server refs/heads/main | cut -f1) && test -n \"$head\" && d=$(render deploys list \"$id\" -o json) && printf '%s' \"$d\" | jq -e --arg head \"$head\" '[.[] | (.deploy // .)][0] | .status == \"live\" and .commit.id == $head'"
+          "command": "s=$(render services list -o json) && id=$(printf '%s' \"$s\" | jq -r '.[] | (.service // .) | select(.name == \"unifi-mcp-server\") | .id' | head -1) && test -n \"$id\" && head=$(git ls-remote https://github.com/tradecoffee/unifi-mcp-server refs/heads/main | cut -f1) && test -n \"$head\" && d=$(render deploys list \"$id\" -o json) && test -n \"$d\" && printf '%s' \"$d\" | jq -e --arg head \"$head\" '[.[] | (.deploy // .)][0] | .status == \"live\" and .commit.id == $head'"
         }
       ],
       "rollback": "Not written down in the repository. Render keeps earlier deploys: `render deploys create <service id> --commit <earlier sha>` (or Rollback in the dashboard) redeploys one; that is a deploy, so it needs the same care. Rotating MCP_AUTH_TOKEN is not a rollback: it breaks every client."
